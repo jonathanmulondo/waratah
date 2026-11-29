@@ -162,6 +162,11 @@ void debris_detector_ack(debris_detector_t *d)
 
 int16_t debris_detector_read_buf(const debris_detector_t *d, uint16_t addr)
 {
+    /* the address usually comes straight from a READ_BUF command, so an
+     * out-of-range one must not index past buf_ram -- read as 0 */
+    if (addr >= DEBRIS_BUF_LEN)
+        return 0;
+
     /* logical addr 0 maps to trig_wptr - PRE_LEN, wrapped mod BUF_LEN
      * (BUF_LEN=1536 is not a power of two, so wrap explicitly) */
     uint32_t base_raw = (uint32_t)d->trig_wptr + DEBRIS_BUF_LEN - DEBRIS_PRE_LEN;

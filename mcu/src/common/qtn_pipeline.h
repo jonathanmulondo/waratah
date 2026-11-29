@@ -41,7 +41,8 @@ void qtn_pipeline_push_sample(qtn_pipeline_t *q, int16_t sample);
  * and new data). */
 void qtn_pipeline_restart(qtn_pipeline_t *q);
 
-/* Mean PSD for one bin (0..QTN_N/2), valid while q->done is true. */
+/* Mean PSD for one bin (0..QTN_N/2), valid while q->done is true. A bin
+ * outside that range reads as 0. */
 uint32_t qtn_pipeline_read_psd(const qtn_pipeline_t *q, int bin);
 
 #endif

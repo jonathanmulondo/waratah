@@ -59,7 +59,11 @@ void frame_rx_init(frame_rx_t *rx);
 
 /* Feed one received byte. Sets rx->frame_ready when a full frame has
  * arrived -- caller should check rx->crc_ok, dispatch on rx->cmd, then
- * call frame_rx_init() (or a dedicated reset) before the next byte. */
+ * call frame_rx_init() (or a dedicated reset) before the next byte.
+ * rx->len is the LEN byte as received and can be up to 255 even with a
+ * good CRC; only the first FRAME_MAX_PAYLOAD bytes land in rx->payload,
+ * so check rx->len before reading the payload (the RTL likewise only
+ * acts on the exact lengths each command expects). */
 void frame_rx_byte(frame_rx_t *rx, uint8_t byte);
 
 /* Build a complete response frame into out_buf (must be at least
