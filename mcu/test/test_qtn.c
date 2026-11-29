@@ -57,6 +57,14 @@ int main(void)
         errors++;
     }
 
+    /* out-of-range bins (e.g. a bad READ_PSD start) must read as 0 */
+    if (qtn_pipeline_read_psd(&q, QTN_NBINS) != 0 ||
+        qtn_pipeline_read_psd(&q, -1) != 0 ||
+        qtn_pipeline_read_psd(&q, 4000) != 0) {
+        printf("FAIL: out-of-range read_psd bin did not read as 0\n");
+        errors++;
+    }
+
     uint32_t quiet = qtn_pipeline_read_psd(&q, 400);
     if (quiet > peak_val / 20) {
         printf("FAIL: quiet bin 400 power %u too close to peak %u\n",

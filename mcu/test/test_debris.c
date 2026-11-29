@@ -94,6 +94,14 @@ int main(void)
         }
     }
 
+    /* out-of-range readout addresses (e.g. a bad READ_BUF start) must
+     * read as 0, not index past the capture buffer */
+    if (debris_detector_read_buf(&d, DEBRIS_BUF_LEN) != 0 ||
+        debris_detector_read_buf(&d, 0xFFFFu) != 0) {
+        printf("FAIL: out-of-range read_buf address did not read as 0\n");
+        errors++;
+    }
+
     if (errors == 0) {
         printf("TB_PASS: test_debris (trigger at sample %d, event_count=%u)\n",
                trigger_sample, d.event_count);

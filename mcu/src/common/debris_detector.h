@@ -78,7 +78,8 @@ void debris_detector_ack(debris_detector_t *d);
 
 /* Read one sample from the frozen event capture (logical address
  * 0..DEBRIS_BUF_LEN-1, trigger sample sits at DEBRIS_PRE_LEN). Only
- * meaningful while d->event_ready is true. */
+ * meaningful while d->event_ready is true. An addr outside that range
+ * reads as 0. */
 int16_t debris_detector_read_buf(const debris_detector_t *d, uint16_t addr);
 
 #endif

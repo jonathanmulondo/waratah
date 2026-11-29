@@ -62,6 +62,9 @@ void qtn_pipeline_push_sample(qtn_pipeline_t *q, int16_t sample)
 
 uint32_t qtn_pipeline_read_psd(const qtn_pipeline_t *q, int bin)
 {
+    /* bin usually comes from a READ_PSD command: out of range reads as 0 */
+    if (bin < 0 || bin >= QTN_NBINS)
+        return 0;
     uint64_t mean = q->psd_acc[bin] >> QTN_LOG2AVG;
     return (mean > 0xFFFFFFFFu) ? 0xFFFFFFFFu : (uint32_t)mean;
 }
