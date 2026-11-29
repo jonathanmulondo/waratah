@@ -52,6 +52,31 @@ int main(void)
     errors += feed_and_check("corrupted CRC", CMD_PING, NULL, 0,
                               true, false, 0, 0);
 
+    /* LEN above FRAME_MAX_PAYLOAD: the parser must not write past
+     * payload[], must still check the CRC over every byte, report the
+     * real LEN, and stay in sync for the frame that follows */
+    {
+        uint8_t big[40], wire[64];
+        for (int k = 0; k < 40; k++) big[k] = (uint8_t)(0x40 + k);
+        uint8_t n = frame_build(CMD_CFG, big, 40, wire);
+        frame_rx_t rx;
+        frame_rx_init(&rx);
+        for (uint8_t i = 0; i < n; i++) frame_rx_byte(&rx, wire[i]);
+        if (!rx.frame_ready || !rx.crc_ok || rx.len != 40 ||
+            memcmp(rx.payload, big, FRAME_MAX_PAYLOAD) != 0) {
+            printf("FAIL [oversized LEN]: ready=%d crc_ok=%d len=%d\n",
+                   rx.frame_ready, rx.crc_ok, rx.len);
+            errors++;
+        }
+        n = frame_build(CMD_PING, NULL, 0, wire);
+        frame_rx_init(&rx);
+        for (uint8_t i = 0; i < n; i++) frame_rx_byte(&rx, wire[i]);
+        if (!rx.frame_ready || !rx.crc_ok || rx.cmd != CMD_PING) {
+            printf("FAIL [frame after oversized LEN]: not parsed\n");
+            errors++;
+        }
+    }
+
     if (errors == 0) {
         printf("TB_PASS: test_framed\n");
         return 0;
