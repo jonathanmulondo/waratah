@@ -22,6 +22,87 @@ static int32_t rng_uniform(int32_t lo, int32_t hi)
     return lo + (int32_t)(r % (uint32_t)(hi - lo + 1));
 }
 
+/* one sample of quiet background, plus the impact transient when
+ * `since_spike` is in 0..3999 (same shape as the main test's spike) */
+static int16_t lifecycle_sample(int since_spike)
+{
+    double v = 1000.0 + (double)rng_uniform(-100, 100);
+    if (since_spike >= 0 && since_spike < 4000) {
+        double t = (double)since_spike / 50000.0;
+        v += 2000.0 * exp(-t * 50000.0 / 200.0) * sin(2.0 * M_PI * 1500.0 * t);
+    }
+    return (int16_t)v;
+}
+
+/* feed samples until event_ready, injecting a spike after `quiet`
+ * samples; returns the number of samples fed, or -1 if no event */
+static int lifecycle_until_event(debris_detector_t *d, int quiet)
+{
+    for (int i = 0; i < quiet + 4000; i++) {
+        debris_detector_step(d, lifecycle_sample(i - quiet));
+        if (d->event_ready)
+            return i + 1;
+    }
+    return -1;
+}
+
+/* What happens after a capture: the frozen buffer must hold still,
+ * an unclaimed event must be released after DEBRIS_READY_TIMEOUT
+ * samples and counted as dropped (never freeze forever), and an ack
+ * must re-arm so a second impact is captured. */
+static int test_event_lifecycle(void)
+{
+    static debris_detector_t d;   /* ~3 kB buffer: keep it off the stack */
+    debris_detector_init(&d);
+    int errors = 0;
+
+    if (lifecycle_until_event(&d, 8000) < 0) {
+        printf("FAIL: lifecycle: first impact not captured\n");
+        return 1;
+    }
+
+    /* frozen: new samples must not overwrite the capture */
+    int16_t trig_before = debris_detector_read_buf(&d, DEBRIS_PRE_LEN);
+    for (int i = 0; i < 2000; i++)
+        debris_detector_step(&d, -5000);
+    if (debris_detector_read_buf(&d, DEBRIS_PRE_LEN) != trig_before) {
+        printf("FAIL: lifecycle: frozen capture changed while READY\n");
+        errors++;
+    }
+
+    /* nobody acks: released by the ready timeout, counted as dropped */
+    for (uint32_t i = 0; i < DEBRIS_READY_TIMEOUT && d.event_ready; i++)
+        debris_detector_step(&d, lifecycle_sample(-1));
+    if (d.event_ready || d.state != DEBRIS_S_ARMED || d.events_dropped != 1) {
+        printf("FAIL: lifecycle: unclaimed event not auto-released "
+               "(ready=%d state=%d dropped=%u)\n",
+               d.event_ready, (int)d.state, d.events_dropped);
+        errors++;
+    }
+
+    /* re-armed: a second impact is captured, and ack releases it */
+    if (lifecycle_until_event(&d, 2000) < 0) {
+        printf("FAIL: lifecycle: second impact not captured after auto-release\n");
+        return errors + 1;
+    }
+    debris_detector_ack(&d);
+    if (d.event_ready || d.state != DEBRIS_S_ARMED ||
+        d.event_count != 2 || d.events_dropped != 1) {
+        printf("FAIL: lifecycle: ack did not re-arm cleanly "
+               "(ready=%d state=%d count=%u dropped=%u)\n",
+               d.event_ready, (int)d.state, d.event_count, d.events_dropped);
+        errors++;
+    }
+
+    /* ack while armed is a no-op */
+    debris_detector_ack(&d);
+    if (d.state != DEBRIS_S_ARMED || d.event_count != 2) {
+        printf("FAIL: lifecycle: ack while armed changed state\n");
+        errors++;
+    }
+    return errors;
+}
+
 int main(void)
 {
     debris_detector_t d;
@@ -76,6 +157,8 @@ int main(void)
                d.events_dropped);
         errors++;
     }
+
+    errors += test_event_lifecycle();
 
     /* the capture buffer should contain the impact's peak amplitude
      * somewhere around the trigger point (logical addr PRE_LEN) */
