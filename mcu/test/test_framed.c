@@ -40,10 +40,58 @@ static int feed_and_check(const char *name, uint8_t cmd, const uint8_t *payload,
     return 0;
 }
 
+/* CRC-8 poly 0x07 init 0x00 is the catalogued CRC-8/SMBUS, whose check
+ * value over the ASCII string "123456789" is 0xF4. Ground software will
+ * likely use a library CRC, so pin the C port to the standard value. */
+static int check_crc_standard(void)
+{
+    const char *s = "123456789";
+    uint8_t crc = 0x00;
+    for (const char *c = s; *c; c++)
+        crc = crc8(crc, (uint8_t)*c);
+    if (crc != 0xF4) {
+        printf("FAIL [crc8 check value]: got %02x, expected f4\n", crc);
+        return 1;
+    }
+    return 0;
+}
+
+/* Line noise before SOF must be skipped, and a 0xA5 byte inside the
+ * payload must be taken as data, not as a new start of frame. */
+static int check_noise_and_sof_in_payload(void)
+{
+    const uint8_t noise[] = {0x00, 0xFF, 0x13, 0x5A};
+    const uint8_t pay[] = {0xA5, 0x01, 0xA5};
+    uint8_t wire[16];
+    uint8_t n = frame_build(CMD_RDBUF, pay, sizeof pay, wire);
+
+    frame_rx_t rx;
+    frame_rx_init(&rx);
+    for (unsigned i = 0; i < sizeof noise; i++) {
+        frame_rx_byte(&rx, noise[i]);
+        if (rx.state != FRAME_R_SOF) {
+            printf("FAIL [noise before SOF]: left hunt state on %02x\n", noise[i]);
+            return 1;
+        }
+    }
+    for (uint8_t i = 0; i < n; i++)
+        frame_rx_byte(&rx, wire[i]);
+    if (!rx.frame_ready || !rx.crc_ok || rx.cmd != CMD_RDBUF ||
+        rx.len != sizeof pay || memcmp(rx.payload, pay, sizeof pay) != 0) {
+        printf("FAIL [SOF byte in payload]: ready=%d crc_ok=%d cmd=%02x len=%d\n",
+               rx.frame_ready, rx.crc_ok, rx.cmd, rx.len);
+        return 1;
+    }
+    return 0;
+}
+
 int main(void)
 {
     int errors = 0;
     uint8_t p3[3] = {0x00, 0x05, 0x02};
+
+    errors += check_crc_standard();
+    errors += check_noise_and_sof_in_payload();
 
     errors += feed_and_check("PING (no payload)", CMD_PING, NULL, 0,
                               false, true, CMD_PING, 0);
